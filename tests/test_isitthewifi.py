@@ -46,6 +46,34 @@ def test_tcp_probe_counts_refused_as_a_round_trip():
     assert probes.tcp_rtt("127.0.0.1", port) is not None
 
 
+def test_resolve_time_counts_nxdomain_but_not_resolver_failure(monkeypatch):
+    import socket
+
+    def fails(code):
+        def getaddrinfo(*a, **k):
+            raise socket.gaierror(code, "boom")
+        return getaddrinfo
+
+    monkeypatch.setattr(socket, "getaddrinfo", fails(socket.EAI_NONAME))  # NXDOMAIN: a real answer
+    assert probes.resolve_time("nope.example.com") is not None
+    monkeypatch.setattr(socket, "getaddrinfo", fails(socket.EAI_AGAIN))  # timeout / SERVFAIL / refused
+    assert probes.resolve_time("nope.example.com") is None
+
+
+def test_broken_resolver_is_not_graded_as_fast_dns(monkeypatch):
+    import socket
+
+    def getaddrinfo(*a, **k):
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    net = Net(base_delay=0.005)
+    port = net.start_dns()
+    r = run(Config(idle=0.5, download=0, upload=0, internet="127.0.0.1", internet_port=port, read_link=False,
+                   dns_lookups=2))
+    assert r.dns_system is None and any("DNS" in e for e in r.errors)
+    assert "dns" not in {x.key for x in grade(r).rows}
+
+
 def test_summarize():
     S = probes.Sample
     out = probes.summarize([S(0, 0.010), S(1, 0.020), S(2, None), S(3, 0.010)])

@@ -141,6 +141,8 @@ def run(cfg: Config | None = None, status: Status | None = None) -> Result:
     sys_ok, pub_ok = [x for x in sys_t if x is not None], [x for x in pub_t if x is not None]
     res.dns_system = statistics.median(sys_ok) if sys_ok else None
     res.dns_public = statistics.median(pub_ok) if pub_ok else None
+    if cfg.dns_lookups and not sys_ok:
+        res.errors.append("your DNS server didn't answer any lookups")
 
     if lt:
         lt.join(timeout=15)

@@ -140,8 +140,11 @@ def resolve_time(name: str) -> float | None:
     t0 = time.perf_counter()
     try:
         socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
-        pass  # NXDOMAIN is still a full recursive lookup
+    except socket.gaierror as e:
+        # NXDOMAIN is still a full recursive lookup, but a resolver that timed out, refused us or returned
+        # SERVFAIL gave no answer at all: don't report that as a fast lookup
+        if e.errno in (getattr(socket, "EAI_AGAIN", None), getattr(socket, "EAI_FAIL", None)):
+            return None
     except OSError:
         return None
     return time.perf_counter() - t0
