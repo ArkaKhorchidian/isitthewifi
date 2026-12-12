@@ -329,3 +329,13 @@ There is 1 interface on the system:
 
 def test_link_info_never_raises():
     assert isinstance(wifi.link_info(), wifi.Link)
+
+
+def test_prober_can_be_joined_after_stop():
+    # Prober is a Thread; its stop event must not shadow Thread._stop(), which
+    # join() and is_alive() call internally on Python 3.9-3.12.
+    p = probes.Prober("127.0.0.1", "tcp", 9, interval=0.01, timeout=0.05)
+    p.start()
+    p.stop()
+    p.join(timeout=5)
+    assert not p.is_alive()
