@@ -54,22 +54,22 @@ class Prober(threading.Thread):
         self.host, self.method, self.port = host, method, port
         self.interval, self.timeout, self.qname = interval, timeout, name
         self.series = Series()
-        self._stop = threading.Event()
+        self._halt = threading.Event()
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     def run(self) -> None:
         sock = None
         if self.method == "dns":
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.settimeout(self.timeout)
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             start = time.monotonic()
             rtt = self.once(sock)
             self.series.samples.append(Sample(start, rtt))
             elapsed = time.monotonic() - start
-            self._stop.wait(max(0.0, self.interval - elapsed))
+            self._halt.wait(max(0.0, self.interval - elapsed))
         if sock:
             sock.close()
 
