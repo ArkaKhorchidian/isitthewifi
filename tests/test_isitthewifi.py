@@ -36,6 +36,43 @@ def test_udp_probe_times_out_and_ignores_stale_answers():
     assert rtt is not None and rtt >= 0.009  # it skipped the stale reply instead of reporting ~0 ms
 
 
+@pytest.mark.parametrize("host", ["::1", "2606:4700:4700::1111"])
+def test_udp_probe_uses_ipv6_socket_for_ipv6_target(monkeypatch, host):
+    # CI runners often have no IPv6 at all, so stand in a socket that behaves like the real ones:
+    # an AF_INET socket can't send to an IPv6 address; an AF_INET6 one answers with the query id
+    import socket
+    made = []
+
+    class FakeSocket:
+        def __init__(self, family, type_):
+            self.family, self.reply = family, None
+            made.append(family)
+
+        def settimeout(self, t):
+            pass
+
+        def sendto(self, data, addr):
+            if self.family == socket.AF_INET and ":" in addr[0]:
+                raise socket.gaierror(socket.EAI_FAMILY, "Address family for hostname not supported")
+            self.reply = data[:2] + b"\x81\x83" + data[4:]
+
+        def recvfrom(self, n):
+            return self.reply, ("::1", 53)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probes.socket, "socket", FakeSocket)
+    assert probes.udp_dns_rtt(host, 53) is not None
+    assert made == [socket.AF_INET6]
+    p = probes.Prober(host, "dns", 53, interval=0.01)
+    p.start()
+    time.sleep(0.05)
+    p.stop()
+    p.join()
+    assert made[-1] == socket.AF_INET6 and all(s.rtt is not None for s in p.series.samples)
+
+
 @pytest.mark.skipif(__import__("sys").platform == "win32", reason="Windows retries SYNs after a RST for ~2 s")
 def test_tcp_probe_counts_refused_as_a_round_trip():
     import socket

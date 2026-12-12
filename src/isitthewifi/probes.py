@@ -62,7 +62,7 @@ class Prober(threading.Thread):
     def run(self) -> None:
         sock = None
         if self.method == "dns":
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock = udp_socket(self.host, self.port)
             sock.settimeout(self.timeout)
         while not self._halt.is_set():
             start = time.monotonic()
@@ -79,10 +79,22 @@ class Prober(threading.Thread):
         return tcp_rtt(self.host, self.port, self.timeout)
 
 
+def udp_socket(host: str, port: int) -> socket.socket:
+    """A UDP socket of the right family for `host` (IPv4 or IPv6)."""
+    try:
+        family = socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM)[0][0]
+    except OSError:
+        family = socket.AF_INET  # unresolvable: sendto will fail and the probe counts as lost
+    return socket.socket(family, socket.SOCK_DGRAM)
+
+
 def udp_dns_rtt(host: str, port: int = 53, sock=None, timeout: float = 1.0, name: str = "example.com") -> float | None:
     own = sock is None
     if own:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock = udp_socket(host, port)
+        except OSError:  # e.g. IPv6 target on a machine with IPv6 disabled
+            return None
         sock.settimeout(timeout)
     qid = int.from_bytes(os.urandom(2), "big")
     try:
